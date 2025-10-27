@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Tabela de Artilharias e Cartões da Copa das Ficções</title>
+<style>
+:root{
+  --bg:#f6f7fb; --card:#ffffff; --muted:#6b7280; --accent:#0f172a; --primary:#0b69ff;
+  --success:#16a34a; --danger:#ef4444; --gap:12px; font-family: Inter, system-ui, Arial, sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--accent);padding:24px}
+.app{max-width:980px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+h1{font-size:20px;margin:0}
+.controls{display:flex;gap:8px;align-items:center}
+button{background:var(--primary);color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer}
+button.secondary{background:transparent;color:var(--accent);border:1px solid #e5e7eb}
+
+.tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tab{padding:10px 14px;border-radius:10px;background:transparent;border:1px solid transparent;cursor:pointer}
+.tab.active{background:var(--card);box-shadow:0 1px 0 rgba(0,0,0,0.03);border-color:#e6edf8}
+
+.card{background:var(--card);border-radius:12px;padding:14px;border:1px solid #e9eef6}
+table{width:100%;border-collapse:collapse;text-align:center}
+thead th{font-weight:600;padding:10px 8px;color:var(--muted)}
+tbody tr{border-top:1px solid #f1f5f9}
+td{padding:12px 8px;vertical-align:middle;text-align:center}
+.player{display:flex;gap:10px;align-items:center;justify-content:center;flex-direction:column}
+.name{font-weight:600;margin-bottom:4px}
+.editable{padding:6px 8px;border-radius:6px;border:1px dashed transparent;min-width:36px;display:inline-block;cursor:text}
+.editable[contenteditable="true"]:focus{outline:none;border-color:#dbeafe;background:#fff}
+.footer{margin-top:12px;display:flex;justify-content:space-between;align-items:center}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <h1>Tabela de Artilharias e Cartões da Copa das Ficções</h1>
+  <div class="controls">
+    <button id="addPlayer">+ Novo jogador</button>
+    <button class="secondary" id="resetBtn">Resetar</button>
+  </div>
+</header>
+
+<div class="tabs" role="tablist">
+  <div class="tab active" data-tab="gols">Gols</div>
+  <div class="tab" data-tab="assist">Assistências</div>
+  <div class="tab" data-tab="yellow">Cartões Amarelos</div>
+  <div class="tab" data-tab="red">Cartões Vermelhos</div>
+  <div class="tab" data-tab="desarmes">Desarmes</div>
+  <div class="tab" data-tab="defesas">Defesas</div>
+</div>
+
+<div class="card">
+  <div id="tableArea"></div>
+  <div class="footer">
+    <div class="muted">Clique no nome ou no número para editar. Ordenação automática.</div>
+    <div class="muted">Salvo automaticamente no navegador (localStorage).</div>
+  </div>
+</div>
+</div>
+
+<script>
+/*
+  Versão: v6
+  - 6 abas: gols, assist, yellow, red, desarmes, defesas
+  - layout: nome do jogador e ao lado a estatística (número) centralizado
+  - edição inline (Enter ou blur para confirmar)
+  - salvamento localStorage
+*/
+
+const STORAGE_KEY = 'painel_estatisticas_futebol_v6';
+let players = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+if (!Array.isArray(players)) players = [];
+
+// garante campos padrão para jogadores existentes/novos
+function ensureFields(p){
+  p.name = p.name || '';
+  p.gols = (typeof p.gols === 'number') ? p.gols : (parseInt(p.gols) || 0);
+  p.assist = (typeof p.assist === 'number') ? p.assist : (parseInt(p.assist) || 0);
+  p.yellow = (typeof p.yellow === 'number') ? p.yellow : (parseInt(p.yellow) || 0);
+  p.red = (typeof p.red === 'number') ? p.red : (parseInt(p.red) || 0);
+  p.desarmes = (typeof p.desarmes === 'number') ? p.desarmes : (parseInt(p.desarmes) || 0);
+  p.defesas = (typeof p.defesas === 'number') ? p.defesas : (parseInt(p.defesas) || 0);
+  return p;
+}
+players = players.map(ensureFields);
+
+function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(players)); }
+
+// ordena segundo a aba: para yellow/red -> menor é melhor; para os demais -> maior é melhor
+function sortPlayersFor(tab){
+  const arr = players.slice();
+  arr.sort((a,b)=>{
+    const av = a[tab] || 0, bv = b[tab] || 0;
+    if(tab === 'yellow' || tab === 'red') return av - bv;
+    return bv - av;
+  });
+  return arr;
+}
+
+// label legível da aba
+function label(tab){
+  switch(tab){
+    case 'gols': return 'Gols';
+    case 'assist': return 'Assistências';
+    case 'yellow': return 'Cartões Amarelos';
+    case 'red': return 'Cartões Vermelhos';
+    case 'desarmes': return 'Desarmes';
+    case 'defesas': return 'Defesas';
+    default: return tab;
+  }
+}
+
+function renderTable(tab='gols'){
+  // garantir que todos jogadores tenham campos
+  players = players.map(ensureFields);
+
+  const arr = sortPlayersFor(tab);
+  const tableArea = document.getElementById('tableArea');
+
+  // Estrutura: duas colunas: Nome do Jogador | Estatística (rótulo em cima, número abaixo centralizado)
+  let html = '<table><thead><tr><th>Nome do Jogador</th><th style="min-width:160px">'+label(tab)+'</th></tr></thead><tbody>';
+
+  arr.forEach((p, idx)=>{
+    // preciso do índice original dentro do array "players" para salvar corretamente
+    const originalIndex = players.indexOf(p);
+    html += `<tr>
+      <td style="text-align:center;">
+        <div class="player">
+          <div class="editable name" contenteditable="true" data-index="${originalIndex}" data-field="name">${escapeHtml(p.name)}</div>
+        </div>
+      </td>
+      <td>
+        <div style="display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <div style="font-size:13px;color:var(--muted);margin-bottom:6px">${label(tab)}</div>
+          <div class="editable stat" contenteditable="true" data-index="${originalIndex}" data-field="${tab}">${p[tab] || 0}</div>
+        </div>
+      </td>
+    </tr>`;
+  });
+
+  html += '</tbody></table>';
+  tableArea.innerHTML = html;
+
+  // handlers: só salva no blur ou Enter
+  document.querySelectorAll('.editable').forEach(el=>{
+    el.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){ e.preventDefault(); el.blur(); }
+    });
+    el.addEventListener('blur', (e)=>{
+      const idx = Number(el.dataset.index);
+      const field = el.dataset.field;
+      let text = el.textContent.trim();
+      if(field === 'name'){
+        players[idx].name = text;
+      } else {
+        // número: apenas dígitos, não negativos
+        const n = parseInt(text.replace(/[^0-9-]/g,''), 10);
+        players[idx][field] = isNaN(n) ? 0 : Math.max(0, n);
+      }
+      save();
+      // re-renderiza mantendo a aba atual
+      const activeTab = document.querySelector('.tab.active').dataset.tab;
+      renderTable(activeTab);
+    });
+  });
+}
+
+// helper para escapar texto antes de injetar no HTML
+function escapeHtml(s){
+  if(!s) return '';
+  return String(s).replace(/[&<>"']/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]; });
+}
+
+// controles
+document.getElementById('addPlayer').addEventListener('click', ()=>{
+  players.push({name:'Novo Jogador', gols:0, assist:0, yellow:0, red:0, desarmes:0, defesas:0});
+  save();
+  const activeTab = document.querySelector('.tab.active').dataset.tab;
+  renderTable(activeTab);
+});
+
+document.getElementById('resetBtn').addEventListener('click', ()=>{
+  if(confirm('Tem certeza que deseja resetar todos os dados?')){
+    players = [];
+    save();
+    renderTable(document.querySelector('.tab.active').dataset.tab);
+  }
+});
+
+// troca de abas
+document.querySelectorAll('.tab').forEach(tabEl=>{
+  tabEl.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tabEl.classList.add('active');
+    renderTable(tabEl.dataset.tab);
+  });
+});
+
+// inicializa
+renderTable();
+</script>
+</body>
+</html>
